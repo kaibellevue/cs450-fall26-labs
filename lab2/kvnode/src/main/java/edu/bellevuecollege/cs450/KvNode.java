@@ -44,7 +44,7 @@ public final class KvNode {
         LamportClock clock = new LamportClock();
         Peers peers = new Peers(membership, readInt("PEER_TIMEOUT_MS", 5000));
         LockManager locks = new LockManager(clock, peers, NODE_ID);
-        TwoPhase txn = new TwoPhase(store, locks, peers, clock, NODE_ID);
+        TwoPhase txn = new TwoPhase(store, locks, peers, NODE_ID);
 
         int kvPort = readInt("KV_PORT", 9090);
         Thread tcp = new Thread(

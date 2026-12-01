@@ -5,7 +5,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * CS 450 Lab 2 — a distributed lock, one per key.  TODO(cp4)
+ * CS 450 Lab 2 — a distributed lock, one per key.
  *
  * Ricart & Agrawala, section 5.3, and the rule you wrote out by hand in Part 3
  * of the written exercise.
@@ -116,7 +116,6 @@ public final class LockManager {
         s.local.unlock();
     }
 
-
     private void wakeDeferred(KeyState s) {
         for (Condition c : s.deferred) c.signalAll();
         s.deferred.clear();
@@ -124,27 +123,14 @@ public final class LockManager {
 
     /**
      * A peer wants the lock on a key. Return the line to reply with, blocking
-     * for as long as the reply has to be deferred.  TODO(cp4)
-     *
-     * THE DECISION, and the whole of this checkpoint:
+     * for as long as the reply has to be deferred.
      *
      *   not interested   -> grant
      *   holding it       -> defer
-     *   also want it     -> compare (ts, id) against our own request,
-     *                       lexicographically. Lower wins. Theirs lower, we
-     *                       grant; ours lower, we defer.
+     *   also want it     -> compare (ts, id) with our own request; lower wins
      *
-     * The id is not decoration. Two concurrent requests routinely carry the
-     * same timestamp, and comparing timestamps alone leaves both nodes
-     * believing they have priority -- which is both of them entering, or
-     * neither. Ids are unique, so the pair never ties.
-     *
-     * To defer: make a Condition from 'mutex', put it in s.deferred, and await
-     * it. Awaiting releases the mutex, so the rest of the node keeps working.
-     */
-    /**
-     * A peer wants the lock on a key. Return the line to reply with, blocking
-     * for as long as the reply has to be deferred.
+     * Deferring means not answering: this thread waits on a Condition while
+     * the requester's socket stays open, and release() wakes it.
      */
     public String onLockRequest(String key, long ts, String from) {
         clock.update(ts);
@@ -157,8 +143,10 @@ public final class LockManager {
                 try {
                     c.await();
                 } catch (InterruptedException e) {
+                    // Never grant because we were interrupted: that would let
+                    // the requester in while we may still hold the key.
                     Thread.currentThread().interrupt();
-                    break;
+                    return "ERR interrupted while deferring LOCK " + key;
                 }
             }
             return "GRANT " + key;
@@ -171,7 +159,6 @@ public final class LockManager {
         if (ourTs != theirTs) return ourTs < theirTs;
         return selfId.compareTo(theirId) < 0;
     }
-
 
     public void onRelease(String key, long ts, String from) {
         clock.update(ts);

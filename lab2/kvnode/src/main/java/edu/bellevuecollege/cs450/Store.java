@@ -1,7 +1,6 @@
 package edu.bellevuecollege.cs450;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -36,13 +35,9 @@ public final class Store {
      * now rebuilds 'data' from committed transactions, and an unlogged delete
      * would bring the key back after a restart.
      */
-    public synchronized boolean delete(String key) {
+    public synchronized boolean delete(String key) throws IOException {
         if (!data.containsKey(key)) return false;
-        try {
-            append(DEL + " " + key);
-        } catch (IOException e) {
-            throw new UncheckedIOException("could not log DEL " + key, e);
-        }
+        append(DEL + " " + key);
         return data.remove(key) != null;
     }
 

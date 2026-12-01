@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * CS 450 Lab 2 — two-phase commit on PUT.
@@ -18,28 +19,31 @@ import java.util.Optional;
  *
  * Timeouts: a peer that does not answer within PEER_TIMEOUT_MS (5 s in
  * docker-compose.yml) comes back as null from askAll and counts as a no vote.
+ *
+ * The Lamport clock is not touched here. None of PREPARE, VOTE_*, COMMIT,
+ * ABORT or ACK carries a timestamp in the protocol, so there is nothing to
+ * merge on receipt; the clock moves only on the messages that carry one
+ * (PING/PONG and LOCK/RELEASE). The ordering 2PC needs comes from the lock.
  */
 public final class TwoPhase {
 
     private final Store store;
     private final LockManager locks;
     private final Peers peers;
-    private final LamportClock clock;
     private final String selfId;
 
     /**
      * Part of every txid, so ids stay unique across a restart of this node.
-     * Without it a restarted coordinator would start its clock at 0 again and
-     * could reuse a txid that a peer still has sitting in its prepare log.
+     * Without it a restarted coordinator would count from 1 again and could
+     * reuse a txid that a peer still has sitting in its prepare log.
      */
     private final long bootId = System.currentTimeMillis();
+    private final AtomicLong nextTxn = new AtomicLong();
 
-    public TwoPhase(Store store, LockManager locks, Peers peers,
-                    LamportClock clock, String selfId) {
+    public TwoPhase(Store store, LockManager locks, Peers peers, String selfId) {
         this.store = store;
         this.locks = locks;
         this.peers = peers;
-        this.clock = clock;
         this.selfId = selfId;
     }
 
@@ -67,13 +71,13 @@ public final class TwoPhase {
             votes.add(onPrepare(txid, key, value));
             votes.addAll(peers.askAll("PREPARE " + txid + " " + key + " " + value));
 
-            boolean allCommit = true;
+            int noAnswer = 0;
+            int voteAbort = 0;
             for (String vote : votes) {
-                if (!("VOTE_COMMIT " + txid).equals(vote)) {   // VOTE_ABORT, garbage, or null (timeout)
-                    allCommit = false;
-                    break;
-                }
+                if (vote == null) noAnswer++;                               // timed out or unreachable
+                else if (!vote.equals("VOTE_COMMIT " + txid)) voteAbort++;  // VOTE_ABORT or anything else
             }
+            boolean allCommit = noAnswer == 0 && voteAbort == 0;
 
             // Phase 2: tell everyone the decision and wait for the ACKs.
             // Peers that voted abort or never answered get the ABORT too;
@@ -89,7 +93,8 @@ public final class TwoPhase {
             }
 
             if (!allCommit) {
-                return "ERR aborted " + txid + ": not every member voted to commit";
+                return "ERR aborted " + txid + ": " + voteAbort + " member(s) voted abort, "
+                        + noAnswer + " did not answer";
             }
             if (missing > 0) {
                 // The decision was COMMIT and cannot be taken back. A member
@@ -105,9 +110,9 @@ public final class TwoPhase {
         }
     }
 
-    /** selfId.bootId.lamport -- unique per node, per boot, per transaction. */
+    /** selfId.bootId.n -- unique per node, per boot, per transaction. */
     private String newTxid() {
-        return selfId + "." + bootId + "." + clock.tick();
+        return selfId + "." + bootId + "." + nextTxn.incrementAndGet();
     }
 
     // ------------------------------------------------------- participant

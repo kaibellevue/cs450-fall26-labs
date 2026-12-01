@@ -99,7 +99,11 @@ public final class TcpServer implements Runnable {
             case "DEL" -> {
                 String bad = checkKey(rest);
                 if (bad != null) return bad;
-                return store.delete(rest) ? "OK" : "NOT_FOUND";
+                try {
+                    return store.delete(rest) ? "OK" : "NOT_FOUND";
+                } catch (IOException e) {
+                    return "ERR could not log delete: " + e.getMessage();
+                }
             }
             case "KEYS" -> {
                 if (!rest.isEmpty()) return "ERR KEYS takes no arguments";
@@ -159,8 +163,9 @@ public final class TcpServer implements Runnable {
                 } catch (NumberFormatException e) {
                     return "ERR invalid timestamp";
                 }
-                long updated = clock.update(received);
-                return "PONG " + updated + " " + nodeId;
+                clock.update(received);          // receiving the PING
+                long sent = clock.tick();        // sending the PONG is an event too
+                return "PONG " + sent + " " + nodeId;
             }
             case "GOSSIP" -> {
                 if (!rest.isEmpty()) return "ERR GOSSIP takes no arguments";
@@ -178,7 +183,6 @@ public final class TcpServer implements Runnable {
                 }
                 return "OK sent=" + sent + " now=" + clock.now();
             }
-
 
             // ------------------------------------------------------- CP4
             case "LOCK" -> {
@@ -212,7 +216,6 @@ public final class TcpServer implements Runnable {
                 locks.onRelease(parts[0], ts, parts[2]);
                 return "OK";
             }
-
 
             // ------------------------------------------------------- CP5
             case "PREPARE" -> {   // PREPARE <txid> <key> <value>

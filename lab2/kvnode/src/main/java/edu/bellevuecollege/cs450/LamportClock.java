@@ -8,6 +8,13 @@ package edu.bellevuecollege.cs450;
  *   tick()        a local event happens here: advance, then use the new value
  *   update(rx)    a message arrived carrying rx: max(own, rx) + 1
  *   now()         read the value without advancing it
+ *
+ * Where it is used: only where a timestamped message crosses a node boundary.
+ *   PING / PONG   GOSSIP ticks to send PING; the peer merges it, then ticks to
+ *                 send PONG; the sender merges each PONG (TcpServer)
+ *   LOCK          the requester ticks to send; each peer merges (LockManager)
+ *   RELEASE       a peer merges the timestamp it carries (LockManager)
+ * TICK and CLOCK are the client commands that drive and read it directly.
  */
 public final class LamportClock {
 
