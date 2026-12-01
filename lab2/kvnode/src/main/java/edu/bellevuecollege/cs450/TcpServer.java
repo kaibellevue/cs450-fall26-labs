@@ -122,19 +122,10 @@ public final class TcpServer implements Runnable {
                 if (value.getBytes(StandardCharsets.UTF_8).length > MAX_VALUE) {
                     return "ERR value is longer than " + MAX_VALUE + " bytes";
                 }
-                if (!locks.acquire(key)) {
-                    return "ERR could not acquire lock for " + key;
-                }
-                try {
-                    store.put(key, value);
-                    return "OK";
-                } finally {
-                    locks.release(key);
-                }
+                return txn.put(key, value);     // lock, two-phase commit, release
             }
 
-
-                        // ------------------------------------------------------- CP3
+            // ------------------------------------------------------- CP3
             case "MEMBERS" -> {
                 if (!rest.isEmpty()) return "ERR MEMBERS takes no arguments";
                 List<String> ids = membership.ids();
@@ -224,18 +215,22 @@ public final class TcpServer implements Runnable {
 
 
             // ------------------------------------------------------- CP5
-            case "PREPARE" -> {
-                // TODO(cp5): PREPARE <txid> <key> <value>. Split into three --
-                // the value is last and may contain spaces.
-                return "ERR not implemented";
+            case "PREPARE" -> {   // PREPARE <txid> <key> <value>
+                String[] parts = rest.split(" ", 3);   // the value is last and may contain spaces
+                if (parts.length != 3 || parts[0].isEmpty()) {
+                    return "ERR PREPARE needs a txid, a key, and a value";
+                }
+                String bad = checkKey(parts[1]);
+                if (bad != null) return bad;
+                return txn.onPrepare(parts[0], parts[1], parts[2]);
             }
-            case "COMMIT" -> {
-                // TODO(cp5)
-                return "ERR not implemented";
+            case "COMMIT" -> {   // COMMIT <txid>
+                if (rest.isBlank() || rest.indexOf(' ') >= 0) return "ERR COMMIT needs a txid";
+                return txn.onCommit(rest);
             }
-            case "ABORT" -> {
-                // TODO(cp5)
-                return "ERR not implemented";
+            case "ABORT" -> {   // ABORT <txid>
+                if (rest.isBlank() || rest.indexOf(' ') >= 0) return "ERR ABORT needs a txid";
+                return txn.onAbort(rest);
             }
 
             default -> {
